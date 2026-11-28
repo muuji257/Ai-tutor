@@ -6,11 +6,9 @@ import OpenAI from "openai";
 
 const app = express();
 
-app.use(
-  cors({
-    origin: process.env.CLIENT_ORIGIN || true
-  })
-);
+app.use(cors({
+  origin: process.env.CLIENT_ORIGIN || true
+}));
 
 app.use(express.json({ limit: "3mb" }));
 
@@ -19,24 +17,14 @@ app.use(express.json({ limit: "3mb" }));
 // =====================================
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
-
-const GEMINI_MODEL =
-  process.env.GEMINI_MODEL || "gemini-3.8-flash";
+const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
 
 const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY;
-
 const GROQ_API_KEY = process.env.GROQ_API_KEY;
 
-// Groq is opt-in. Enable only after checking
-// the account's free-tier and billing settings.
-const GROQ_ENABLED =
-  process.env.ENABLE_GROQ === "true";
+const GROQ_ENABLED = process.env.ENABLE_GROQ === "true";
+const GROQ_MODEL = process.env.GROQ_MODEL || "openai/gpt-oss-20b";
 
-const GROQ_MODEL =
-  process.env.GROQ_MODEL || "openai/gpt-oss-20b";
-
-// Optional OpenAI voice service.
-// This is separate from the three text providers.
 const speechClient = process.env.OPENAI_API_KEY
   ? new OpenAI({
       apiKey: process.env.OPENAI_API_KEY,
@@ -45,7 +33,6 @@ const speechClient = process.env.OPENAI_API_KEY
     })
   : null;
 
-// OpenRouter client
 const openRouterClient = OPENROUTER_API_KEY
   ? new OpenAI({
       apiKey: OPENROUTER_API_KEY,
@@ -55,7 +42,6 @@ const openRouterClient = OPENROUTER_API_KEY
     })
   : null;
 
-// Groq client
 const groqClient = GROQ_API_KEY && GROQ_ENABLED
   ? new OpenAI({
       apiKey: GROQ_API_KEY,
@@ -67,7 +53,7 @@ const groqClient = GROQ_API_KEY && GROQ_ENABLED
 
 
 // =====================================
-// JSON RESPONSE PARSER
+// JSON PARSER
 // =====================================
 
 function parseAIJson(raw) {
@@ -75,10 +61,7 @@ function parseAIJson(raw) {
     throw new Error("AI returned an empty response.");
   }
 
-  let cleaned = raw.trim();
-
-  // Remove Markdown code fences if present.
-  cleaned = cleaned
+  let cleaned = raw.trim()
     .replace(/^```(?:json)?\s*/i, "")
     .replace(/\s*```$/, "")
     .trim();
@@ -86,7 +69,6 @@ function parseAIJson(raw) {
   try {
     return JSON.parse(cleaned);
   } catch {
-    // Try extracting the main JSON object.
     const first = cleaned.indexOf("{");
     const last = cleaned.lastIndexOf("}");
 
@@ -100,7 +82,7 @@ function parseAIJson(raw) {
 
 
 // =====================================
-// GEMINI PROVIDER
+// GEMINI
 // =====================================
 
 async function askGemini(prompt, maxOutputTokens) {
@@ -109,11 +91,7 @@ async function askGemini(prompt, maxOutputTokens) {
   }
 
   const controller = new AbortController();
-
-  const timeout = setTimeout(
-    () => controller.abort(),
-    25000
-  );
+  const timeout = setTimeout(() => controller.abort(), 25000);
 
   try {
     const response = await fetch(
@@ -126,12 +104,10 @@ async function askGemini(prompt, maxOutputTokens) {
           "x-goog-api-key": GEMINI_API_KEY
         },
         body: JSON.stringify({
-          contents: [
-            {
-              role: "user",
-              parts: [{ text: prompt }]
-            }
-          ],
+          contents: [{
+            role: "user",
+            parts: [{ text: prompt }]
+          }],
           generationConfig: {
             responseMimeType: "application/json",
             maxOutputTokens,
@@ -141,20 +117,18 @@ async function askGemini(prompt, maxOutputTokens) {
       }
     );
 
-    const responseText = await response.text();
-
+    const body = await response.text();
     let data;
 
     try {
-      data = JSON.parse(responseText);
+      data = JSON.parse(body);
     } catch {
       throw new Error("Gemini returned an invalid response.");
     }
 
     if (!response.ok) {
       throw new Error(
-        data.error?.message ||
-        `Gemini request failed (${response.status}).`
+        data.error?.message || `Gemini failed (${response.status}).`
       );
     }
 
@@ -163,7 +137,6 @@ async function askGemini(prompt, maxOutputTokens) {
       .join("");
 
     return parseAIJson(raw);
-
   } finally {
     clearTimeout(timeout);
   }
@@ -174,36 +147,23 @@ async function askGemini(prompt, maxOutputTokens) {
 // OPENAI-COMPATIBLE PROVIDERS
 // =====================================
 
-async function askCompatibleProvider(
-  client,
-  model,
-  prompt,
-  maxOutputTokens
-) {
-  const completion =
-    await client.chat.completions.create({
-      model,
-      messages: [
-        {
-          role: "user",
-          content: prompt
-        }
-      ],
-      response_format: {
-        type: "json_object"
-      },
-      max_tokens: maxOutputTokens,
-      temperature: 0.5
-    });
+async function askCompatibleProvider(client, model, prompt, maxOutputTokens) {
+  const completion = await client.chat.completions.create({
+    model,
+    messages: [{ role: "user", content: prompt }],
+    response_format: { type: "json_object" },
+    max_tokens: maxOutputTokens,
+    temperature: 0.5
+  });
 
-  const raw = completion.choices?.[0]?.message?.content;
-
-  return parseAIJson(raw);
+  return parseAIJson(
+    completion.choices?.[0]?.message?.content
+  );
 }
 
 
 // =====================================
-// AUTOMATIC AI FALLBACK ROUTER
+// AI FALLBACK ROUTER
 // =====================================
 
 async function askAI(prompt, maxOutputTokens = 4096) {
@@ -219,30 +179,28 @@ async function askAI(prompt, maxOutputTokens = 4096) {
   if (openRouterClient) {
     providers.push({
       name: "OpenRouter",
-      run: () =>
-        askCompatibleProvider(
-          openRouterClient,
-          "openrouter/free",
-          prompt,
-          maxOutputTokens
-        )
+      run: () => askCompatibleProvider(
+        openRouterClient,
+        "openrouter/free",
+        prompt,
+        maxOutputTokens
+      )
     });
   }
 
   if (groqClient) {
     providers.push({
       name: "Groq",
-      run: () =>
-        askCompatibleProvider(
-          groqClient,
-          GROQ_MODEL,
-          prompt,
-          maxOutputTokens
-        )
+      run: () => askCompatibleProvider(
+        groqClient,
+        GROQ_MODEL,
+        prompt,
+        maxOutputTokens
+      )
     });
   }
 
-  if (providers.length === 0) {
+  if (!providers.length) {
     throw new Error("No AI provider is configured.");
   }
 
@@ -250,33 +208,148 @@ async function askAI(prompt, maxOutputTokens = 4096) {
 
   for (const provider of providers) {
     try {
-      console.log(`Trying AI provider: ${provider.name}`);
+      console.log(`Trying ${provider.name}...`);
 
       const result = await provider.run();
 
-      console.log(`AI response received from ${provider.name}`);
+      console.log(`${provider.name} responded successfully.`);
 
       return {
         result,
         provider: provider.name
       };
-
     } catch (error) {
-      const message = error?.message || "Unknown error";
-
-      console.error(
-        `${provider.name} failed: ${message}`
-      );
-
-      errors.push(`${provider.name}: ${message}`);
+      console.error(`${provider.name} failed:`, error.message);
+      errors.push(provider.name);
     }
   }
 
-  console.error("All AI providers failed:", errors);
-
   throw new Error(
-    "All configured AI providers are currently unavailable. Please try again shortly."
+    `All AI providers failed (${errors.join(", ")}). Try again later.`
   );
+}
+
+
+// =====================================
+// DATA CLEANING
+// =====================================
+
+function cleanString(value, maxLength = 2000) {
+  return typeof value === "string"
+    ? value.trim().slice(0, maxLength)
+    : "";
+}
+
+function cleanList(value, maxItems = 12, maxLength = 300) {
+  if (!Array.isArray(value)) return [];
+
+  return value
+    .slice(0, maxItems)
+    .map(item => cleanString(item, maxLength))
+    .filter(Boolean);
+}
+
+const VISUAL_TYPES = new Set([
+  "flow",
+  "cycle",
+  "comparison",
+  "labeled",
+  "timeline",
+  "none"
+]);
+
+function cleanVisual(value) {
+  if (!value || typeof value !== "object") {
+    return {
+      type: "none",
+      title: "",
+      nodes: [],
+      edges: [],
+      bullets: []
+    };
+  }
+
+  const nodes = Array.isArray(value.nodes)
+    ? value.nodes.slice(0, 10).map((node, index) => ({
+        id: cleanString(node?.id, 40) || `node-${index + 1}`,
+        label: cleanString(node?.label, 100),
+        detail: cleanString(node?.detail, 180)
+      }))
+    : [];
+
+  const validIds = new Set(nodes.map(node => node.id));
+
+  const edges = Array.isArray(value.edges)
+    ? value.edges.slice(0, 14)
+        .filter(edge =>
+          validIds.has(edge?.from) &&
+          validIds.has(edge?.to)
+        )
+        .map(edge => ({
+          from: cleanString(edge.from, 40),
+          to: cleanString(edge.to, 40),
+          label: cleanString(edge.label, 80)
+        }))
+    : [];
+
+  return {
+    type: VISUAL_TYPES.has(value.type) ? value.type : "none",
+    title: cleanString(value.title, 120),
+    nodes,
+    edges,
+    bullets: cleanList(value.bullets, 6, 180)
+  };
+}
+
+function cleanSegments(value) {
+  if (!Array.isArray(value)) return [];
+
+  return value.slice(0, 16).map((segment, index) => ({
+    id: cleanString(segment?.id, 40) || `segment-${index + 1}`,
+    heading: cleanString(segment?.heading, 160),
+    narration: cleanString(segment?.narration, 3500),
+    durationSeconds: Math.min(
+      180,
+      Math.max(15, Number(segment?.durationSeconds) || 45)
+    ),
+    visual: cleanVisual(segment?.visual),
+    drawingSteps: cleanList(segment?.drawingSteps, 10, 250),
+    highlightTerms: cleanList(segment?.highlightTerms, 10, 100)
+  })).filter(segment => segment.heading && segment.narration);
+}
+
+function cleanLesson(raw) {
+  const sections = Array.isArray(raw?.sections)
+    ? raw.sections.slice(0, 16).map(section => ({
+        heading: cleanString(section?.heading, 160),
+        explanation: cleanString(section?.explanation, 3500),
+        keyPoints: cleanList(section?.keyPoints, 10, 250)
+      })).filter(section => section.heading)
+    : [];
+
+  const quiz = Array.isArray(raw?.quiz)
+    ? raw.quiz.slice(0, 12).map(item => ({
+        question: cleanString(item?.question, 500),
+        options: cleanList(item?.options, 4, 250),
+        answer: cleanString(item?.answer, 250),
+        explanation: cleanString(item?.explanation, 700)
+      })).filter(item => item.question)
+    : [];
+
+  return {
+    title: cleanString(raw?.title, 200) || "Your PDF Lesson",
+    overview: cleanString(raw?.overview, 1200),
+    sections,
+    importantTerms: Array.isArray(raw?.importantTerms)
+      ? raw.importantTerms.slice(0, 30).map(term => ({
+          term: cleanString(term?.term, 120),
+          meaning: cleanString(term?.meaning, 500)
+        })).filter(term => term.term)
+      : [],
+    revisionNotes: cleanList(raw?.revisionNotes, 20, 300),
+    quiz,
+    segments: cleanSegments(raw?.segments)
+  };
 }
 
 
@@ -293,14 +366,9 @@ app.get("/api/health", (_req, res) => {
     openaiVoice: Boolean(speechClient)
   };
 
-  const configured =
-    providers.gemini ||
-    providers.openrouter ||
-    providers.groq;
-
   res.json({
     ok: true,
-    configured,
+    configured: providers.gemini || providers.openrouter || providers.groq,
     provider: "Gemini → OpenRouter → Groq",
     model: GEMINI_MODEL,
     providers
@@ -309,7 +377,7 @@ app.get("/api/health", (_req, res) => {
 
 
 // =====================================
-// AI TUTOR
+// AI TUTOR CHAT
 // =====================================
 
 app.post("/api/tutor", async (req, res) => {
@@ -319,111 +387,76 @@ app.post("/api/tutor", async (req, res) => {
       language = "auto"
     } = req.body ?? {};
 
-    if (!Array.isArray(messages) || messages.length === 0) {
+    if (!Array.isArray(messages) || !messages.length) {
       return res.status(400).json({
         error: "Send at least one message."
       });
     }
 
-    const safeMessages = messages
-      .slice(-12)
-      .map(message => ({
-        role:
-          message.role === "assistant"
-            ? "TUTOR"
-            : "STUDENT",
-        content: String(
-          message.content ?? ""
-        ).slice(0, 5000)
-      }));
+    const safeMessages = messages.slice(-12).map(message => ({
+      role: message.role === "assistant" ? "TUTOR" : "STUDENT",
+      content: String(message.content ?? "").slice(0, 5000)
+    }));
 
-    const languageNote =
-      language === "en"
-        ? "Respond in English."
-        : language === "hi"
-        ? "Respond in Hindi using Devanagari script."
-        : "Respond in the language or mixture of languages used by the student.";
+    const languageNote = language === "en"
+      ? "Respond in English."
+      : language === "hi"
+      ? "Respond in Hindi using Devanagari script."
+      : "Use the language or mixture of languages used by the student.";
 
     const prompt = `
-You are Aha, a patient and excellent interactive tutor.
+You are Aha, a patient and excellent interactive school tutor.
 
-Teach the student, do not just give answers.
-
-RULES:
-- Explain one manageable idea at a time.
-- Use simple, age-appropriate language.
-- Adapt explanations when the student is confused.
-- Support English, Hindi and Hinglish.
-- Follow the student's requested school curriculum.
-- Show calculations step by step.
-- Ask one useful question to check understanding.
-- ${languageNote}
+Teach rather than simply giving answers.
+Use simple age-appropriate language.
+Explain one manageable idea at a time.
+Ask one useful question to check understanding.
+${languageNote}
 
 Return ONLY valid JSON:
 
 {
-  "reply": "Your spoken explanation.",
+  "reply": "Your explanation",
   "board": [
-    {
-      "kind": "heading",
-      "content": "Topic heading"
-    },
-    {
-      "kind": "text",
-      "content": "Explanation"
-    },
-    {
-      "kind": "equation",
-      "content": "An equation if needed"
-    }
+    { "kind": "heading", "content": "Topic" },
+    { "kind": "text", "content": "Explanation" },
+    { "kind": "equation", "content": "Equation if needed" }
   ],
   "checkQuestion": "One short question or empty string"
 }
 
-Board rules:
-- Use 2 to 7 board items.
-- Allowed kinds: heading, text, equation.
-- Keep explanations concise.
-- Do not invent diagrams.
-- No Markdown tables.
+Use 2 to 7 board items.
+Allowed kinds: heading, text, equation.
+Do not invent diagrams.
 
 CONVERSATION:
-
-${safeMessages
-  .map(message => `${message.role}: ${message.content}`)
-  .join("\n\n")}
+${safeMessages.map(m => `${m.role}: ${m.content}`).join("\n\n")}
 `;
 
-    const { result, provider } = await askAI(
-      prompt,
-      4096
-    );
+    const { result, provider } = await askAI(prompt, 4096);
 
     res.json({
-      reply: String(
-        result.reply || "Let's learn this together."
-      ),
+      reply: cleanString(result.reply, 5000) || "Let's learn this together.",
       board: Array.isArray(result.board)
-        ? result.board.slice(0, 10)
+        ? result.board.slice(0, 10).map(item => ({
+            kind: ["heading", "text", "equation"].includes(item?.kind)
+              ? item.kind
+              : "text",
+            content: cleanString(item?.content, 1000)
+          }))
         : [],
-      checkQuestion: String(
-        result.checkQuestion || ""
-      ),
+      checkQuestion: cleanString(result.checkQuestion, 500),
       provider
     });
-
   } catch (error) {
     console.error("Tutor error:", error.message);
-
-    res.status(503).json({
-      error: error.message
-    });
+    res.status(503).json({ error: error.message });
   }
 });
 
 
 // =====================================
-// GENERATE LESSON FROM PDF
+// PDF → VISUAL LESSON GENERATOR
 // =====================================
 
 app.post("/api/lesson", async (req, res) => {
@@ -446,121 +479,194 @@ app.post("/api/lesson", async (req, res) => {
       });
     }
 
-    const sourceText = text.slice(0, 180000);
-    const wasTruncated = text.length > sourceText.length;
+    if (text.length > 180000) {
+      return res.status(413).json({
+        error: "This PDF is too large for one lesson request. Please use a smaller PDF."
+      });
+    }
 
-    const languageNote =
-      language === "en"
-        ? "Write the lesson in English."
-        : language === "hi"
-        ? "Write the lesson in Hindi using Devanagari."
-        : "Use the language most appropriate for the uploaded material and student's language.";
+    const languageNote = language === "en"
+      ? "Write all teaching content in English."
+      : language === "hi"
+      ? "Write all teaching content in Hindi using Devanagari."
+      : "Use the language best suited to the document and student. Hinglish is allowed when appropriate.";
 
     const prompt = `
-You are Aha, an expert school teacher.
+You are Aha, an excellent visual classroom teacher.
 
-Create a complete, well-organized study lesson using the PDF text below.
+Your task is to transform the supplied PDF into a complete spoken lesson
+with synchronized digital-whiteboard instructions.
 
-DOCUMENT: ${name}
+DOCUMENT: ${cleanString(name, 150)}
 
-IMPORTANT RULES:
+TEACHING STYLE:
+- Teach like a patient classroom teacher.
 - ${languageNote}
-- Use the uploaded document as your primary source.
-- Cover all major topics and subtopics present in the supplied text.
-- Do not invent facts or definitions.
-- Explain difficult concepts in simple language.
-- Preserve important formulas, definitions, dates and keywords.
-- Include useful examples where appropriate.
-- Organize the content into logical sections.
-- Make the lesson useful for school examination preparation.
-- Do not claim to cover text that is missing.
-- If the supplied text ends abruptly, mention that limitation.
+- Explain concepts in simple, age-appropriate language.
+- Follow the document as the primary source.
+- Do not invent facts, definitions, dates or formulas.
+- Cover the major topics and important subtopics.
+- Explain difficult ideas using relatable examples.
+- Preserve important formulas, definitions and keywords.
+- Do not merely summarize. Teach the material.
 
-Return ONLY valid JSON with this structure:
+LESSON LENGTH:
+- Aim for approximately 8 to 12 minutes when the document contains enough material.
+- Create 6 to 12 teaching segments when appropriate.
+- Each segment should explain one connected idea.
+- Estimate speaking duration realistically.
+- Do not add meaningless content just to increase lesson length.
+- If the document is short, make a shorter lesson.
+
+VISUAL BOARD:
+The frontend will draw diagrams using SVG.
+You must provide structured data, NOT HTML, SVG, CSS or JavaScript.
+
+Supported visual types:
+- flow: a process with connected steps
+- cycle: a repeating process
+- comparison: two or more concepts compared
+- labeled: a diagram with labeled parts
+- timeline: events in sequence
+- none: no diagram needed
+
+For each segment:
+- Write narration that sounds natural when spoken aloud.
+- Give a suitable visual type.
+- Provide short node labels and optional details.
+- Connect nodes using edges.
+- Provide drawingSteps in the order they should appear.
+- Provide highlightTerms for important words.
+- Make the visual directly support the narration.
+- Do not invent visual details unsupported by the PDF.
+- Use a simple visual if a complex diagram is unnecessary.
+
+Return ONLY valid JSON using this structure:
 
 {
   "title": "Lesson title",
-  "overview": "Short introduction to the document",
+  "overview": "Short introduction",
   "sections": [
     {
       "heading": "Topic heading",
-      "explanation": "Clear and detailed explanation",
-      "keyPoints": [
-        "Important point",
-        "Another important point"
-      ]
+      "explanation": "Detailed explanation",
+      "keyPoints": ["Important point"]
     }
   ],
   "importantTerms": [
     {
-      "term": "Important term",
+      "term": "Term",
       "meaning": "Simple definition"
     }
   ],
-  "revisionNotes": [
-    "Important revision note"
-  ],
+  "revisionNotes": ["Revision note"],
   "quiz": [
     {
       "question": "Question",
-      "options": [
-        "Option A",
-        "Option B",
-        "Option C",
-        "Option D"
-      ],
+      "options": ["A", "B", "C", "D"],
       "answer": "Correct option",
-      "explanation": "Why this answer is correct"
+      "explanation": "Explanation"
+    }
+  ],
+  "segments": [
+    {
+      "id": "segment-1",
+      "heading": "Introduction",
+      "narration": "The complete spoken explanation for this segment.",
+      "durationSeconds": 60,
+      "visual": {
+        "type": "flow",
+        "title": "Diagram title",
+        "nodes": [
+          {
+            "id": "step-1",
+            "label": "First step",
+            "detail": "Short explanation"
+          },
+          {
+            "id": "step-2",
+            "label": "Second step",
+            "detail": "Short explanation"
+          }
+        ],
+        "edges": [
+          {
+            "from": "step-1",
+            "to": "step-2",
+            "label": "leads to"
+          }
+        ],
+        "bullets": ["Important visual note"]
+      },
+      "drawingSteps": [
+        "Draw the first object",
+        "Add the next object",
+        "Reveal the connecting arrow"
+      ],
+      "highlightTerms": ["Important term"]
     }
   ]
 }
 
-Create a useful lesson, not a short summary.
-Aim for 5 to 10 sections when the document supports it.
-Include 5 to 10 quiz questions when appropriate.
+IMPORTANT:
+- All segment narration must be complete and understandable on its own.
+- Do not repeat the same explanation in multiple segments.
+- A segment may use visual type "none" if a diagram would not help.
+- Use valid node IDs in edges.
+- Keep labels short enough to fit on a whiteboard.
+- Use 2 to 8 nodes for most diagrams.
+- Include the existing lesson sections and quiz as well as segments.
+- If the source material is incomplete or truncated, state that limitation.
+- Do not output Markdown or code fences.
 
 PDF TEXT:
-
-${sourceText}
+${text}
 `;
 
-    const { result: lesson, provider } = await askAI(
-      prompt,
-      8192
+    console.log(`Generating visual lesson for: ${cleanString(name, 100)}`);
+
+    const { result, provider } = await askAI(prompt, 8192);
+    const lesson = cleanLesson(result);
+
+    if (!lesson.segments.length) {
+      throw new Error(
+        "The AI could not create usable teaching segments. Please try again."
+      );
+    }
+
+    const totalDuration = lesson.segments.reduce(
+      (total, segment) => total + segment.durationSeconds,
+      0
     );
 
     res.json({
       success: true,
       lesson,
       provider,
-      truncated: wasTruncated,
-      message: wasTruncated
-        ? "Only the first 180,000 characters were sent. More document processing will be needed for complete coverage."
-        : "Lesson generated successfully."
+      totalDurationSeconds: totalDuration,
+      segmentCount: lesson.segments.length,
+      message: "Visual lesson generated successfully."
     });
 
   } catch (error) {
-    console.error(
-      "Lesson generation error:",
-      error.message
-    );
+    console.error("Lesson generation error:", error.message);
 
     res.status(503).json({
-      error: error.message
+      error: error.message || "Lesson generation failed."
     });
   }
 });
 
 
 // =====================================
-// EXISTING OPENAI VOICE
+// OPENAI VOICE
 // =====================================
 
 app.post("/api/speech", async (req, res) => {
   try {
     if (!speechClient) {
       return res.status(503).json({
-        error: "The existing OpenAI voice service is not configured."
+        error: "OpenAI voice service is not configured."
       });
     }
 
@@ -570,9 +676,7 @@ app.post("/api/speech", async (req, res) => {
       language = "en"
     } = req.body ?? {};
 
-    const input = String(text || "")
-      .trim()
-      .slice(0, 4000);
+    const input = String(text || "").trim().slice(0, 4000);
 
     if (!input) {
       return res.status(400).json({
@@ -581,14 +685,8 @@ app.post("/api/speech", async (req, res) => {
     }
 
     const allowedVoices = new Set([
-      "nova",
-      "coral",
-      "shimmer",
-      "onyx",
-      "echo",
-      "ash",
-      "marin",
-      "cedar"
+      "nova", "coral", "shimmer", "onyx",
+      "echo", "ash", "marin", "cedar"
     ]);
 
     const selectedVoice = allowedVoices.has(voice)
@@ -596,8 +694,7 @@ app.post("/api/speech", async (req, res) => {
       : "nova";
 
     const isHindi =
-      language === "hi" ||
-      /[\u0900-\u097F]/.test(input);
+      language === "hi" || /[\u0900-\u097F]/.test(input);
 
     const speech = await speechClient.audio.speech.create({
       model: "gpt-4o-mini-tts",
@@ -609,13 +706,10 @@ app.post("/api/speech", async (req, res) => {
       response_format: "mp3"
     });
 
-    const buffer = Buffer.from(
-      await speech.arrayBuffer()
-    );
+    const buffer = Buffer.from(await speech.arrayBuffer());
 
     res.setHeader("Content-Type", "audio/mpeg");
     res.setHeader("Cache-Control", "no-store");
-
     res.send(buffer);
 
   } catch (error) {
@@ -637,4 +731,4 @@ const PORT = Number(process.env.PORT || 8787);
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`Aha Tutor API running on port ${PORT}`);
 });
-                                      
+  
