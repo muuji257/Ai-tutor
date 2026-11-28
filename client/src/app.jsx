@@ -693,7 +693,48 @@ export default function App() {
                       }
                       title={listening ? "Stop listening" : "Speak"}
                     >
-                      {listening ? (
-                        <MicOff size={17} />
-                      ) : (
-        
+                      
+                        <Mic size={17} />
+                      )}
+                    </button>
+
+                    <span className="composer-hint">
+                      Enter to send · Shift + Enter for new line
+                    </span>
+                  </div>
+
+                  <button
+                    className="send-button"
+                    onClick={() => sendMessage()}
+                    disabled={!draft.trim() || busy}
+                    title="Send message"
+                  >
+                    {busy ? (
+                      <span className="thinking-dot"></span>
+                    ) : (
+                      <Send size={17} />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <div className="composer-disclaimer">
+                AI can make mistakes. Check important answers.
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer className="footer">
+        <span>
+          aha<span>board</span> · independent learning project
+        </span>
+
+        <span>
+          Built for curious minds <span className="footer-star">✳</span>
+        </span>
+      </footer>
+    </div>
+  );
+}
