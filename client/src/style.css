@@ -478,3 +478,74 @@ button,textarea,select{font:inherit}button{cursor:pointer}.app-shell{max-width:1
     transition: none !important;
   }
 }
+
+
+.pdf-lesson-actions {
+  display: grid;
+  gap: 12px;
+  margin: 16px 0;
+  padding: 16px;
+  border: 1px solid rgba(181, 247, 123, .2);
+  border-radius: 14px;
+  background: #14201c;
+}
+
+.pdf-ready-info {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #b8c9ba;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.pdf-ready-info svg {
+  flex-shrink: 0;
+  color: #b5f77b;
+}
+
+.start-teaching-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  padding: 14px;
+  border: none;
+  border-radius: 11px;
+  background: #b5f77b;
+  color: #142018;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.start-teaching-button:disabled {
+  opacity: .65;
+  cursor: wait;
+}
+
+.lesson-loading-dot {
+  width: 13px;
+  height: 13px;
+  border: 2px solid #52713d;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: lessonSpin 1s linear infinite;
+}
+
+.lesson-generation-note {
+  margin: 0;
+  color: #aebcaf;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.lesson-generation-error {
+  padding: 11px;
+  border: 1px solid #8d5548;
+  border-radius: 9px;
+  background: #351e1b;
+  color: #ffb7a5;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
